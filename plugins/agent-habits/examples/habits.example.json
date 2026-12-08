@@ -21,9 +21,12 @@
     "lists": ["docs/INBOX.md", "docs/REVIEW_QUEUE.md"],
     "audit": { "report": "docs/tasks/AUDIT.md", "repos": ["."], "runs": ["docs/test-logs/README.md"] }
   },
-  "tokens": { "context_warn": 200000, "context_step": 100000, "big_output": 5000 },
-  "_comment_guards": "guards.binary_ext (optional): extra file extensions the control-character guard skips (the project's binary formats), on top of the built-in images / archives / audio / fonts.",
-  "guards": { "shell_writes": true, "control_chars": true, "binary_ext": ["sqlite", "psd"] },
+  "tokens": { "context_warn": 200000, "context_step": 100000, "big_output": 15000 },
+  "_comment_guards": "guards.binary_ext (optional): extra file extensions the control-character guard skips (the project's binary formats), on top of the built-in images / archives / audio / fonts. guards.direct_edit_lines: the largest Edit (lines taken out, lines put in) to an existing knowledge_paths file that passes without the librarian; 0 = only the librarian writes.",
+  "guards": { "shell_writes": true, "control_chars": true, "direct_edit_lines": 12, "binary_ext": ["sqlite", "psd"] },
+  "_comment_problems": "problems (optional): the problem log, a path relative to the project or absolute. scripts/problem.py appends one dated line per problem the setup caused; the habits text names the command and the scheduler's Audit reads the file.",
+  "problems": "docs/PROBLEMS.md",
+  "_comment_experiments": "experiments: on_command also switches on the clock line (local time, session start) printed after each matching run. \"remind\": false keeps the clock and drops the plan reminder (when the command is also the everyday test command).",
   "experiments": {
     "on_command": ["\\bbenchmark\\.py\\b|\\brun_suite\\.py\\b"],
     "plan": ["/docs/experiments/.*\\.md$"]

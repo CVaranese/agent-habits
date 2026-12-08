@@ -1,6 +1,6 @@
 ---
 name: experiment-plan
-description: Write the plan for a long scripted experiment (emulator / game-engine / build runs, anything over about 3 runs or a minute each) before launching it - goal, assumptions tagged verified / needs-user / unknown, prerequisites checked on disk, the cheapest run that could disprove the main assumption, run budget. Use before the first such launch in a session, when the agent-habits long-run reminder fires, or when the user asks to "plan the test first".
+description: Write the plan for a long scripted experiment (emulator / game-engine / build runs, anything over about 3 runs or a minute each) before launching it - goal, assumptions tagged verified / needs-user / unknown, prerequisites checked on disk, the cheapest run that could disprove the main assumption, the real limit and a stop rule. Use before the first such launch in a session, when the agent-habits long-run reminder fires, or when the user asks to "plan the test first".
 ---
 
 # Experiment plan (before the first long run)
@@ -33,9 +33,18 @@ facing, velocity or preset, stage / level loaded), the plan says what each shoul
 reading any result. A trial that started lifted, against a wall or on the wrong level measures the setup, not the
 thing under test; that has cost reruns before.
 
-## 5. Run budget
-Number of runs and total minutes you will spend before reporting back, even without an answer. State the expected
-result (numbers) for each planned run; a miss is a finding, not a reason to edit the expectation.
+## 5. Limit and stop rule
+- **The real limit:** what actually bounds the runs, as a clock time or a cost (the user is back at 08:00, the PC is
+  needed at 18:00, each run takes the screen), and whether to use all of it or report as soon as the answer is clear.
+  A run count is not a limit by itself: a cap of 30 runs with four hours unused has left a question open that three
+  more runs would have settled.
+- **Stop rule for each question:** the result that ends it (two repeats agree within the margin that matters; the
+  expectation is clearly met or missed) and what happens when repeats disagree (more repeats, up to a stated number).
+- **Backstop:** one hard cap sized to the real limit, there for a runaway loop and not to ration the work.
+
+State the expected result (numbers) for each planned run; a miss is a finding, not a reason to edit the expectation.
+With `experiments.on_command` set in `.claude/habits.json`, the hook prints the clock and the session's start time
+after each run: pace against that, not against a guess.
 
 ## Where it goes
 The project's test-log or notes folder (the `experiments.plan` paths in `.claude/habits.json`), as the top of the

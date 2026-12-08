@@ -87,6 +87,8 @@ Read-only on the work itself; fixes only the lists. Run `python -I tools/tasks.p
   `trackers.audit.repos`), test runs and failed runs before the final pass (from `trackers.audit.runs`), review
   findings fixed. Open tasks: age; blocked ones and how long they've waited on the user.
 - **Rework:** reopened tasks, follow-up tasks from a task's own review, items queued twice.
+- **Problem log** (when the request gives its path, or `problems` is set in `habits.json`): lines without a
+  `(fixed: ...)` ending, grouped by what they are about; a group of two or more is a finding with a proposed fix.
 Fix what is certain (a broken link, a duplicate merged into the older one, a closed task left in a lane). Everything
 else goes on the report. Write `trackers.audit.report` (replace; date at the top, the previous numbers kept in a
 short history table at the end): fixed, counts, and the 3-5 findings that would save the most time next week, each

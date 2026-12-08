@@ -2,6 +2,33 @@
 
 (Routine bookkeeping — last check, changelog version, docs pages seen — lives in state.json on the `habits-state` branch.)
 
+## 2026-12-08 — less forced hand-off, real limits, a problem log (v0.11.0)
+Source: "Unhobbling agent harnesses" (https://claude.dev/blog/unhobbling-agent-harnesses/, 2026-12-08): structure
+added for older models (forced specialist hand-offs, small budgets, hidden clocks, check-your-work wording) now
+costs tokens without adding accuracy; keep what enforces a boundary. Its numbers are from a toy benchmark, so each
+point was checked against one project's own transcripts and one unattended overnight run before changing anything.
+- **Knowledge guard:** an Edit / MultiEdit of at most `guards.direct_edit_lines` lines (default 12; 0 = as before)
+  to an existing knowledge file passes from any session. New files, rewrites, shell writes and bigger filings still
+  go to the librarian. Counted with `agent_stats.py` over two weeks: 135 librarian and 112 scheduler runs out of 337
+  subagent runs, 72K and 56K fresh tokens per run (median); `kb_audit.py --use`: 16 Find runs, 15 marked partial.
+  In the overnight run every round waited on both hand-overs, and one left the board check failing for a while.
+- **Habits text:** the knowledge and tasks bullets say what the working session writes itself (a fact or two; a
+  task's status, Progress and Needs-you line, then `tasks.py`) and what the agents are for (batches, new tasks,
+  Close, audits; Find only for a sweep). The evidence and token bullets lost the wording that restates what the
+  model does unprompted. New bullets: briefs for unattended work, the problem log. 691 -> 671 words with both.
+- **Limit and stop rule:** `experiment-plan` section 5 asks for the real limit (a clock time or cost), a stop rule
+  per question and one backstop, in place of a run count. The overnight run hit a 30-run cap with four hours
+  unused and left one case unresolved. After each `experiments.on_command` run the hook prints the local time and
+  when the session began.
+- **Problem log:** `"problems"` in `habits.json` + `scripts/problem.py` (append one dated line). Three setup
+  problems of the overnight run (a measurement batch that recorded nothing, a build of the wrong folder, a test
+  that also fails on the base branch) were visible only in chat notes. The scheduler's Audit reads the log.
+- **Big-output nudge:** threshold 5K -> 15K tokens, and the text no longer tells Claude to filter a file it needed
+  whole. It fired on two files that had to be read whole in the session that made this change.
+- `habits-update`: `claude.dev/blog` joins the post lists; removing our own outdated structure is a kind of proposal.
+`test_habits.py` 20 new checks (207 in all); one older check compared the wrong session and now tests what it says.
+Not measured yet: whether librarian and scheduler runs drop. Compare `agent_stats.py --since 2026-12-08` in two weeks.
+
 ## 2026-11-13 — entry standards, leads files, audit-due line (v0.10.6)
 Source: a spot-check of 12 random entries in one project's knowledge base (474 entries). No invented facts; 2 of 12
 were out of date against the code: one said a script "writes 1.6 at lines 62 and 1180" (those lines now write

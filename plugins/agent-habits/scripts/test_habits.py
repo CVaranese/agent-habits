@@ -55,8 +55,9 @@ def main():
         code, out = run("session-start", s, proj)
         expect("session-start prints habits + reminders", code == 0 and "Project reminders active" in out, True)
         expect("habit ids stripped", "[evidence]" not in out and "- Evidence:" in out, True)
-        expect("unconfigured knowledge / tasks bullets left out",
-               "librarian` agent writes" in out or "scheduler` agent" in out, False)
+        expect("unconfigured knowledge / tasks / problems bullets left out",
+               "agent-habits:librarian" in out or "agent-habits:scheduler" in out or "Problem log" in out, False)
+        expect("briefs bullet present", "- Briefs for work that runs without the user" in out, True)
         expect("configured reminders bullet kept", "Reminder hooks" in out, True)
         (USER_DIR / "habits.json").write_text(json.dumps({"habits": {"drop": ["advisor", "nope"],
                                                                      "extra": ["- Mine: tabs, not spaces."]}}))
@@ -120,8 +121,10 @@ def main():
         expect("same step quiet", run("prompt", t, proj)[1].strip(), "")
         ctx(320_000)
         expect("next step warns again", "320K" in run("prompt", t, proj)[1], True)
-        big = {**t, "tool_name": "Bash", "tool_input": {"command": "cat big"}, "tool_response": {"stdout": "x" * 40_000}}
+        big = {**t, "tool_name": "Bash", "tool_input": {"command": "cat big"}, "tool_response": {"stdout": "x" * 80_000}}
         expect("big output nudged", "additionalContext" in run("post-tool", big, proj)[1], True)
+        mid = {**big, "tool_response": {"stdout": "x" * 40_000}}
+        expect("10K-token output quiet (a file read whole)", run("post-tool", mid, proj)[1].strip(), "")
         expect("subagent big output quiet", run("post-tool", {**big, "agent_id": "a1"}, proj)[1].strip(), "")
         edit = {**t, "tool_name": "Edit", "tool_input": {"file_path": str(proj / "docs" / "CHANGELOG.md")},
                 "tool_response": {"originalFile": "x" * 40_000}}
@@ -225,9 +228,26 @@ def main():
         s2 = {**s, "session_id": s["session_id"] + "b"}
         run("post-tool", {**s2, "tool_name": "Write", "tool_input": {"file_path": str(proj / "docs/test-logs/p.md")}},
             proj)
-        expect("launch after plan quiet", run("pre-tool", {**s2, **launch}, proj)[1].strip(), "")
+        expect("launch after plan quiet", run("pre-tool", {**launch, **s2}, proj)[1].strip(), "")
         expect("unrelated command quiet", run("pre-tool", {**s2, "tool_name": "Bash",
                                                            "tool_input": {"command": "git status"}}, proj)[1].strip(), "")
+        # clock after a long-run command: local time + when the session began (session-start ran for `s` above)
+        out = run("post-tool", launch, proj)[1]
+        expect("clock printed after a long run", "Clock: 20" in out and "This session began 20" in out, True)
+        out = run("post-tool", {**launch, **s2}, proj)[1]
+        expect("clock without a start marker", "Clock: 20" in out and "session began" not in out, True)
+        out = run("post-tool", {**launch, "tool_response": {"stdout": "x" * 80_000}}, proj)[1]
+        expect("clock and big-output note in one message",
+               (json.loads(out)["hookSpecificOutput"]["additionalContext"].count("Clock:"), "rides along" in out), (1, True))
+        cfg["experiments"]["remind"] = False
+        (proj / ".claude" / "habits.json").write_text(json.dumps(cfg))
+        s3 = {**launch, "session_id": s["session_id"] + "c"}
+        expect("remind false: no plan reminder, clock kept",
+               (run("pre-tool", s3, proj)[1].strip(), "Clock: 20" in run("post-tool", s3, proj)[1]), ("", True))
+        del cfg["experiments"]["remind"]
+        (proj / ".claude" / "habits.json").write_text(json.dumps(cfg))
+        expect("no clock after other commands",
+               run("post-tool", {**s, "tool_name": "Bash", "tool_input": {"command": "git status"}}, proj)[1].strip(), "")
         # knowledge guard: only the librarian agent writes knowledge_paths (Edit tools and shell writes)
         cfg = json.loads((proj / ".claude" / "habits.json").read_text())
         cfg["knowledge_paths"] = [r"/docs/knowledge/", r"/memory/[^/]+\.md$"]
@@ -246,6 +266,46 @@ def main():
                                                               agent_type="Explore")[0], 2)
         expect("memory write blocked", tool("Write", {"file_path": "C:/u/.claude/projects/p/memory/x.md"})[0], 2)
         expect("edit outside knowledge passes", tool("Edit", {"file_path": str(proj / "docs" / "CHANGELOG.md")})[0], 0)
+        # a few lines into an existing knowledge file pass from anyone (guards.direct_edit_lines, default 12)
+        kb2 = proj / "docs" / "knowledge" / "SMALL.md"
+        kb2.parent.mkdir(parents=True, exist_ok=True)
+        kb2.write_text("# Small\n- old fact\n", encoding="utf-8")
+        few = {"file_path": str(kb2), "old_string": "- old fact\n", "new_string": "- old fact\n- new fact (tested)\n"}
+        expect("small knowledge edit passes", tool("Edit", few)[0], 0)
+        many = {**few, "new_string": "- line\n" * 13}
+        code, out = tool("Edit", many)
+        expect("13-line knowledge edit blocked", code == 2 and "up to 12 lines" in out and "librarian" in out, True)
+        expect("big deletion from knowledge blocked", tool("Edit", {**few, "old_string": "- line\n" * 13})[0], 2)
+        expect("replace_all in knowledge blocked", tool("Edit", {**few, "replace_all": True})[0], 2)
+        expect("Write over a knowledge file blocked", tool("Write", {"file_path": str(kb2), "content": "x"})[0], 2)
+        expect("small edit of a missing knowledge file blocked",
+               tool("Edit", {**few, "file_path": str(kb2.with_name("NEW.md"))})[0], 2)
+        multi = {"file_path": str(kb2), "edits": [{"old_string": "a", "new_string": "- line\n" * 7}] * 2}
+        expect("MultiEdit lines add up (14 blocked)", tool("MultiEdit", multi)[0], 2)
+        multi["edits"] = multi["edits"][:1]
+        expect("MultiEdit of 7 lines passes", tool("MultiEdit", multi)[0], 0)
+        cfg["guards"] = {**cfg.get("guards", {}), "direct_edit_lines": 0}
+        (proj / ".claude" / "habits.json").write_text(json.dumps(cfg))
+        code, out = tool("Edit", few)
+        expect("direct_edit_lines 0: only the librarian", code == 2 and "Only the librarian agent writes it" in out, True)
+        del cfg["guards"]["direct_edit_lines"]
+        cfg["problems"] = "docs/PROBLEMS.md"
+        (proj / ".claude" / "habits.json").write_text(json.dumps(cfg))
+        out = run("session-start", s, proj)[1]
+        expect("problems bullet names the script", "Problem log" in out and "scripts/problem.py\"" in out, True)
+        problem = [sys.executable, "-I", str(HABITS.with_name("problem.py"))]
+        r = subprocess.run([*problem, "bench.py  exits 0\nwithout its fixture", "--project", str(proj / "src")],
+                           capture_output=True, text=True)
+        log = (proj / "docs" / "PROBLEMS.md").read_text(encoding="utf-8") if r.returncode == 0 else ""
+        expect("problem.py appends one line under a header",
+               (log.startswith("# Problem log"), log.count("\n- "), "bench.py exits 0 without its fixture" in log),
+               (True, 1, True))
+        subprocess.run([*problem, "second", "--project", str(proj)], capture_output=True, text=True)
+        log = (proj / "docs" / "PROBLEMS.md").read_text(encoding="utf-8")
+        expect("problem.py appends, header once", (log.count("# Problem log"), log.count("\n- ")), (1, 2))
+        with tempfile.TemporaryDirectory() as other:   # outside the test project: nothing above it names a log
+            r = subprocess.run([*problem, "x", "--project", other], capture_output=True, text=True)
+        expect("problem.py without a config says so", r.returncode != 0 and "habits.json" in r.stderr, True)
         expect("shell append to knowledge blocked", sh("echo x >> docs/knowledge/ENGINE.md"), 2)
         expect("sed -i on knowledge blocked", sh("sed -i 's/a/b/' docs/knowledge/ENGINE.md"), 2)
         expect("cp into knowledge blocked", sh("cp notes.md docs/knowledge/"), 2)

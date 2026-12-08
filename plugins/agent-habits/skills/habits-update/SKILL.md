@@ -23,7 +23,7 @@ looked at). The branch also holds `pages/<name>.md`: last week's copy of each al
    `diff` each against its copy in `pages/` on the state branch; read every changed part. No copy yet: save one,
    nothing to compare this run.
 3. **Anthropic posts.** List the posts on `https://www.anthropic.com/engineering`,
-   `https://claude.com/blog-category/claude-code` and `https://www.anthropic.com/news` (curl the index pages;
+   `https://claude.com/blog-category/claude-code`, `https://claude.dev/blog/` and `https://www.anthropic.com/news` (curl the index pages;
    WebSearch only as a fallback). Every post URL not in `seen_posts` is new, dated or not: open it and use it if it
    is about how to work with Claude Code. Add all listed URLs to `seen_posts`. `seen_posts` missing (first run):
    record the current lists without opening them.
@@ -35,7 +35,9 @@ Keep a list of what you read (versions, pages, posts): it goes into the report.
 Keep only what changes how the user works:
 - a new feature that replaces one of our habits or hooks: propose removing ours;
 - a feature that makes a habit enforceable or cheaper (hooks, agents, settings, commands);
-- a practice that can be enforced or checked.
+- a practice that can be enforced or checked;
+- one of our own rules, hooks or forced agent hand-offs that newer models no longer need: propose removing it, with
+  numbers from the user's projects (`scripts/agent_stats.py`, `scripts/kb_audit.py --use`, a project's problem log).
 Skip ceremony, always-on token costs, and features for platforms the user doesn't use. Check every candidate
 against `plugins/agent-habits/habits.md`, `hooks/hooks.json`, `scripts/habits.py`, `agents/`, `skills/`: no
 duplicates. "Worth watching" items (not proposals yet) are allowed, one line each.

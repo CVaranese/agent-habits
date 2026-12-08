@@ -12,14 +12,16 @@ agent-habits hooks. One script, one subcommand per hook event; reads the hook JS
                                   writes through heredocs / multi-line echo / Set-Content, inline Python that opens a
                                   file for writing and sed -i / perl -i on .md, into non-temp paths, are
                                   blocked (use Write/Edit); edits / shell writes to `knowledge_paths` are blocked
-                                  unless the call comes from the librarian agent, to `trackers.paths` unless from
+                                  unless the call comes from the librarian agent or is an Edit of at most
+                                  guards.direct_edit_lines lines to an existing file, to `trackers.paths` unless from
                                   the scheduler agent; `experiments` reminder (once per
                                   session) when a
                                   long-run command starts and no plan file was written this session
     post-tool       PostToolUse   runs `check` commands on edited files; built-in guard: control bytes (NUL, form
                                   feed...), invalid UTF-8 and mixed line endings in the edited file are reported;
                                   notes reminder triggers; flags tool outputs over `big_output` tokens (they are
-                                  re-read on every later call)
+                                  re-read on every later call); prints the clock and the session's start time
+                                  after an `experiments.on_command` run
     stop            Stop          one reminder per triggered rule whose docs weren't edited since
                                   (once per session for rules with "once_per_session": true); with "telemetry":
                                   names this session's finished subagent runs missing from the verdicts CSV (once each)
@@ -47,8 +49,8 @@ MARKERS = Path(tempfile.gettempdir()) / "agent_habits"
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SHELL_TOOLS = {"Bash", "PowerShell"}
 READ_TOOLS = {"Read", "Grep", "Glob"}
-TOKEN_DEFAULTS = {"context_warn": 200_000, "context_step": 100_000, "big_output": 5_000}
-GUARD_DEFAULTS = {"shell_writes": True, "control_chars": True}
+TOKEN_DEFAULTS = {"context_warn": 200_000, "context_step": 100_000, "big_output": 15_000}
+GUARD_DEFAULTS = {"shell_writes": True, "control_chars": True, "direct_edit_lines": 12}
 IMAGE_EXT = re.compile(r"\.(png|jpe?g|gif|webp|bmp)$", re.I)
 # files the control-character guard skips; a project adds its own formats with "guards": {"binary_ext": [...]}
 BINARY_EXT = re.compile(r"\.(png|jpe?g|gif|webp|bmp|ico|pdf|zip|gz|tar|7z|exe|dll|so|dylib|pyc|class|jar|bin|dat"
@@ -357,35 +359,53 @@ def knowledge_targets(data, tool, inp):
     return out
 
 
+def small_edit(tool, inp, limit):
+    """True for an Edit / MultiEdit of an existing file that takes out and puts in at most `limit` lines in all."""
+    if not limit or tool not in ("Edit", "MultiEdit") or not Path(inp.get("file_path") or "").is_file():
+        return False
+    edits = inp.get("edits") if tool == "MultiEdit" else [inp]
+    if not edits or any(e.get("replace_all") for e in edits):
+        return False
+    lines = [sum(len(str(e.get(k) or "").splitlines()) for e in edits) for k in ("old_string", "new_string")]
+    return max(lines) <= limit
+
+
 def knowledge_guard(data, cfg, tool, inp):
     """Block writes to the knowledge base (cfg["knowledge_paths"]) from anyone but the librarian agent, and to the
-    work trackers (cfg["trackers"]["paths"]) from anyone but the scheduler agent."""
+    work trackers (cfg["trackers"]["paths"]) from anyone but the scheduler agent. In the knowledge base an Edit of up
+    to guards.direct_edit_lines lines (default 12, 0 = none) to an existing file passes from anyone: a fact or two
+    doesn't need an agent run (2026-12-08: 135 librarian runs in two weeks on one project, 72K fresh tokens each)."""
     cfg = cfg or {}
-    owned = [(cfg.get("knowledge_paths"), LIBRARIANS,
-              "is in the knowledge base (habits.json knowledge_paths), which only the librarian agent writes. Collect "
+    limit = guard_flags(cfg)["direct_edit_lines"]
+    direct = (f"An Edit of up to {limit} lines to an existing file is yours to make, in the base's entry form (fact, "
+              "evidence path, status tested / researched / guess). Anything else (a new file, a rewrite, a shell "
+              "write, a bigger change) goes to the librarian agent. ") if limit else "Only the librarian agent writes it. "
+    owned = [(cfg.get("knowledge_paths"), LIBRARIANS, limit,
+              "is in the knowledge base (habits.json knowledge_paths). " + direct + "Collect "
               "the findings (fact, evidence path, status tested / researched / guess) and hand them over in one call "
               "at the end of the work: Agent tool, subagent_type agent-habits:librarian, prompt starting with "
               "\"File:\". It picks the entry, merges instead of duplicating and links both ways."),
-             ((cfg.get("trackers") or {}).get("paths"), SCHEDULERS,
+             ((cfg.get("trackers") or {}).get("paths"), SCHEDULERS, 0,
               "is a work tracker (habits.json trackers.paths: task index, plan), which only the scheduler agent "
               "writes. Hand it over in one call: Agent tool, subagent_type agent-habits:scheduler, prompt starting "
               "with \"Queue:\" (new work found: what, why, evidence, files, what the user must answer first) or "
               "\"Close:\" (task id, outcome, commits per repo, evidence, review findings). The task file's own "
               "headers and Progress notes stay yours to write; the generated board blocks are rewritten by the "
               "project's tasks.py.")]
-    for paths, owners, why in owned:
+    for paths, owners, small, why in owned:
         if not paths or data.get("agent_type") in owners:
             continue
         hits = [t for t in knowledge_targets(data, tool, inp) if any_match(paths, t)]
-        if hits:
+        if hits and not small_edit(tool, inp, small):
             block(f"{hits[0]} {why}")
 
 
 def experiments_reminder(data, cfg, tool, cmd):
     """Once per session: a long-run command starts (cfg["experiments"]["on_command"]) with no plan file edited
-    this session (cfg["experiments"]["plan"] path patterns, noted by post_tool)."""
+    this session (cfg["experiments"]["plan"] path patterns, noted by post_tool). "remind": false keeps only the
+    clock line (clock_note), for projects whose long-run command is also their everyday test command."""
     ex = (cfg or {}).get("experiments")
-    if not ex or tool not in SHELL_TOOLS or not any_match(ex.get("on_command"), cmd):
+    if not ex or ex.get("remind") is False or tool not in SHELL_TOOLS or not any_match(ex.get("on_command"), cmd):
         return
     if marker(data, "experiment.plan").exists() or marker(data, "experiment.reminded").exists():
         return
@@ -394,7 +414,8 @@ def experiments_reminder(data, cfg, tool, cmd):
     msg = ex.get("message") or ("This command starts a long scripted experiment and no experiment plan was written "
                                 "this session. The experiment-plan skill (agent-habits) writes one: goal, assumptions "
                                 "tagged verified / needs-user / unknown, prerequisites checked on disk, the cheapest "
-                                "disproving run, run budget; anything tagged needs-user stops for the user first.")
+                                "disproving run, the real limit and a stop rule; anything tagged needs-user stops for "
+                                "the user first.")
     emit("PreToolUse", user="Long run started without an experiment plan (reminder sent to Claude, once per session).",
          claude=msg)
 
@@ -463,26 +484,39 @@ def prompt(data, cfg):
                 "subagents and avoid opening screenshots unless the answer needs the image.")
 
 
+def clock_note(data, cfg):
+    """After a long-run command (cfg["experiments"]["on_command"]): the local time and when the session began, so a
+    series of runs is paced against the real deadline and not against a guess."""
+    ex = (cfg or {}).get("experiments") or {}
+    cmd = (data.get("tool_input") or {}).get("command", "")
+    if data.get("tool_name") not in SHELL_TOOLS or not any_match(ex.get("on_command"), cmd):
+        return ""
+    fmt, m = "%Y-%m-%d %H:%M", marker(data, "started")
+    began = f" This session began {time.strftime(fmt, time.localtime(m.stat().st_mtime))}." if m.exists() else ""
+    return f"Clock: {time.strftime(fmt)} local.{began}"
+
+
 def big_output(data, cfg):
-    """Nudge after a tool output that will be re-read on every later call."""
+    """The note after a tool output that will be re-read on every later call ("" when there is none)."""
     if data.get("agent_id"):
-        return  # inside a subagent: big reads are what it is for
+        return ""  # inside a subagent: big reads are what it is for
     tool, inp = data.get("tool_name", ""), data.get("tool_input", {})
     if tool in EDIT_TOOLS:
-        return  # the hook's tool_response carries the whole file; the model only sees a one-line result
+        return ""  # the hook's tool_response carries the whole file; the model only sees a one-line result
     lim = token_limits(cfg)
     path = posix(inp.get("file_path") or "")
     if tool == "Read" and IMAGE_EXT.search(path):
         ctx = context_tokens(data) or 0
         if ctx >= lim["context_warn"]:
-            emit("PostToolUse", claude=f"Image read at {ctx // 1000}K context: it rides along on every later call. "
-                                       "Prefer numbers from logs; crop or downscale images and open each one once.")
-        return
+            return (f"Image read at {ctx // 1000}K context: it rides along on every later call. "
+                    "Prefer numbers from logs; crop or downscale images and open each one once.")
+        return ""
     size = len(json.dumps(data.get("tool_response", ""), ensure_ascii=False)) // 4
     if size >= lim["big_output"]:
-        emit("PostToolUse", claude=f"That {tool} output was ~{size // 1000}K tokens and is re-read on every later call. "
-                                   "Next time filter it (grep, head, a narrower range) or hand the read to a subagent "
-                                   "(agent-habits:source-lookup / log-triage) that returns only the answer.")
+        return (f"That {tool} output was ~{size // 1000}K tokens and rides along on every later call. A file needed "
+                "whole is fine to read whole; when only part was needed, filter next time (grep, a range) or hand "
+                "the read to a subagent (agent-habits:source-lookup / log-triage) that returns only the answer.")
+    return ""
 
 
 def user_habits_config():
@@ -504,9 +538,12 @@ def habits_text(cfg):
     needs = {"knowledge": bool(cfg.get("knowledge_paths")),
              "tasks": bool(cfg.get("tasks") or (cfg.get("trackers") or {}).get("paths")),
              "reminders": bool(cfg.get("reminders")),
+             "problems": bool(cfg.get("problems")),
              "file-writes": guard_flags(cfg)["shell_writes"]}
     lines, ids, keep = [], set(), True
-    for line in (ROOT / "habits.md").read_text(encoding="utf-8").strip().splitlines():
+    text = (ROOT / "habits.md").read_text(encoding="utf-8").strip()
+    text = text.replace("{problem_cmd}", f'python -I "{posix(ROOT / "scripts" / "problem.py")}"')
+    for line in text.splitlines():
         m = HABIT_ID.match(line)
         if m:
             ids.add(m.group(1))
@@ -522,6 +559,7 @@ def habits_text(cfg):
 
 
 def session_start(data):
+    mark(data, "started", "1")  # its time is when the session began (kept across resume / compact): clock_note
     cfg = load_config(data)
     print(habits_text(cfg))
     if cfg:
@@ -663,8 +701,11 @@ def stop(data, cfg):
         if docs_mtime(cfg, r.get("docs", [])) <= m.stat().st_mtime and not (r.get("once_per_session") and done.exists()):
             due.append(r["message"])
             if r.get("to_librarian"):
-                due[-1] += (" Knowledge-base entries are written by the librarian agent (agent-habits:librarian): "
-                            "hand it all of this session's findings in one \"File:\" call (fact, evidence, status).")
+                small = guard_flags(cfg)["direct_edit_lines"]
+                due[-1] += ((" A fact or two goes into the knowledge base with a small Edit of the entry it belongs "
+                             "to; a batch of findings goes to" if small else " Knowledge-base entries are written by")
+                            + " the librarian agent (agent-habits:librarian) in one \"File:\" call (fact, evidence, "
+                            "status).")
             if r.get("once_per_session"):
                 done.write_text("1", encoding="utf-8")  # each blocked stop costs a full extra turn
         m.unlink()  # one reminder per batch of triggers
@@ -694,7 +735,7 @@ def main():
     elif cfg:
         stop(data, cfg)
     if event == "post-tool":
-        big_output(data, cfg)
+        emit("PostToolUse", claude=" ".join(n for n in (clock_note(data, cfg), big_output(data, cfg)) if n))
 
 
 if __name__ == "__main__":
