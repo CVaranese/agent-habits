@@ -19,6 +19,8 @@ agent-habits hooks. One script, one subcommand per hook event; reads the hook JS
                                   long-run command starts and no plan file was written this session
     post-tool       PostToolUse   runs `check` commands on edited files; built-in guard: control bytes (NUL, form
                                   feed...), invalid UTF-8 and mixed line endings in the edited file are reported;
+                                  an edited task file's project gets its boards rewritten and checked
+                                  (tools/tasks.py, guards.task_boards);
                                   notes reminder triggers; flags tool outputs over `big_output` tokens (they are
                                   re-read on every later call); prints the clock and the session's start time
                                   after an `experiments.on_command` run
@@ -50,7 +52,7 @@ EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SHELL_TOOLS = {"Bash", "PowerShell"}
 READ_TOOLS = {"Read", "Grep", "Glob"}
 TOKEN_DEFAULTS = {"context_warn": 200_000, "context_step": 100_000, "big_output": 15_000}
-GUARD_DEFAULTS = {"shell_writes": True, "control_chars": True, "direct_edit_lines": 12}
+GUARD_DEFAULTS = {"shell_writes": True, "control_chars": True, "direct_edit_lines": 12, "task_boards": True}
 IMAGE_EXT = re.compile(r"\.(png|jpe?g|gif|webp|bmp)$", re.I)
 # files the control-character guard skips; a project adds its own formats with "guards": {"binary_ext": [...]}
 BINARY_EXT = re.compile(r"\.(png|jpe?g|gif|webp|bmp|ico|pdf|zip|gz|tar|7z|exe|dll|so|dylib|pyc|class|jar|bin|dat"
@@ -329,6 +331,41 @@ def control_char_report(path, binary_ext=()):
     if crlf and lf:
         problems.append(f"mixed line endings ({crlf} CRLF, {lf} LF): the edit changed the file's ending style")
     return "; ".join(problems) if problems else None
+
+
+def tasks_script(path):
+    """The tools/tasks.py (the copy habits-setup made) of the project that `path` is a task file of, else None:
+    the nearest folder above the file with such a script, whose "tasks" config (dir, prefix, done) the file fits."""
+    p = Path(path)
+    for root in p.parents:
+        script = root / "tools" / "tasks.py"
+        if not script.is_file():
+            continue
+        try:
+            ours = "agent-habits" in script.read_text(encoding="utf-8")[:300]   # its "copied from" line
+        except (OSError, ValueError):
+            ours = False
+        try:
+            t = json.loads((root / ".claude" / "habits.json").read_text(encoding="utf-8")).get("tasks")
+        except (OSError, ValueError, AttributeError):
+            t = None   # no habits.json: tasks.py's own defaults
+        t = {"dir": "docs/tasks", "prefix": "T-", "done": "done", **(t if isinstance(t, dict) else {})}
+        name = rf"(?:{re.escape(t['done'])}/)?{re.escape(t['prefix'])}\d+[^/]*\.md"
+        fits = re.fullmatch(re.escape(t["dir"].strip("/")) + "/" + name, posix(p.relative_to(root)), re.I)
+        return script if ours and fits else None
+    return None
+
+
+def task_boards(path):
+    """After an edit to a task file: rewrite the generated boards and check the tracker, so a status or Progress
+    written by any session shows on the board without an agent run or a remembered command."""
+    script = tasks_script(path)
+    for args in ((), ("--check",)) if script else ():
+        r = subprocess.run([sys.executable, "-I", str(script), *args], capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            out = (r.stdout + r.stderr).strip()[-2000:]
+            block(f"Task boards: `{' '.join(['tasks.py', *args])}` failed after the edit of {path}. Fix the task "
+                  f"file (or what the output names), not the board:\n{out}")
 
 
 def knowledge_targets(data, tool, inp):
@@ -626,6 +663,8 @@ def post_tool(data, cfg):
         if report:
             block(f"Edited file {path} has {report}. Fix it with the Edit tool (or rewrite with Write) before "
                   "moving on.")
+    if tool in EDIT_TOOLS and path and guard_flags(cfg)["task_boards"]:
+        task_boards(path)   # the file's own project decides, so it works from a session in another repo
     if not cfg:
         return
 

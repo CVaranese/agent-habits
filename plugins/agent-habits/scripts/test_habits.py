@@ -574,6 +574,46 @@ def main():
         plan = (tdir / "PLAN.md").read_text(encoding="utf-8")
         (tdir / "PLAN.md").write_text(plan.replace("W-1, W-2, W-3", "W-1, W-2"), encoding="utf-8")
         expect("tasks.py: rewrites, then --check passes", (tasks()[0], tasks("--check")[0]), (0, 0))
+        # hook: an Edit of a task file rewrites the boards of the file's own project (its tools/tasks.py copy)
+        (root / "tools").mkdir()
+        copy = "# copied from agent-habits test\n" + (HABITS.parent / "tasks.py").read_text(encoding="utf-8")
+        (root / "tools" / "tasks.py").write_text(copy, encoding="utf-8")
+        w1 = tdir / "W-1-login.md"
+        was = w1.read_text(encoding="utf-8")
+
+        def edited_task(text, project=root):
+            w1.write_text(text, encoding="utf-8")
+            return run("post-tool", {"session_id": f"boards{os.getpid()}", "cwd": str(project), "tool_name": "Edit",
+                                     "tool_input": {"file_path": str(w1)}}, project)
+        code, out = edited_task(was.replace("**Status:** open", "**Status:** started"))
+        expect("task edit: board follows without a manual rebuild",
+               (code, "| started |" in (tdir / "README.md").read_text(encoding="utf-8")), (0, True))
+        with tempfile.TemporaryDirectory() as elsewhere:   # a session in another project, no config there
+            code, out = edited_task(was, project=Path(elsewhere))
+            expect("task edit from another project: board follows",
+                   (code, "| open |" in (tdir / "README.md").read_text(encoding="utf-8")), (0, True))
+        code, out = edited_task(was.replace("**Status:** open\n", ""))
+        expect("task edit breaking the header is sent back", code == 2 and "no '**Status:**" in out, True)
+        edited_task(was)
+        note = tdir / "notes.md"
+        note.write_text("x", encoding="utf-8")
+        before = (tdir / "README.md").stat().st_mtime_ns
+        (tdir / "W-2-search.md").write_text("# W-2: Search\n\n**Status:** open\n", encoding="utf-8")   # stale on purpose
+        code, out = run("post-tool", {"session_id": "b", "cwd": str(root), "tool_name": "Edit",
+                                      "tool_input": {"file_path": str(note)}}, root)
+        expect("edit of a non-task file leaves the boards alone",
+               (code, (tdir / "README.md").stat().st_mtime_ns), (0, before))
+        (root / ".claude" / "habits.json").write_text(json.dumps({"tasks": {"dir": "work/tasks", "prefix": "W-"},
+                                                                  "guards": {"task_boards": False}}))
+        code, out = run("post-tool", {"session_id": "b", "cwd": str(root), "tool_name": "Edit",
+                                      "tool_input": {"file_path": str(w1)}}, root)
+        expect("guards.task_boards false: no rebuild", (code, (tdir / "README.md").stat().st_mtime_ns), (0, before))
+        (root / ".claude" / "habits.json").write_text(json.dumps({"tasks": {"dir": "work/tasks", "prefix": "W-"}}))
+        (tdir / "W-2-search.md").write_text("# W-2: Search\n\n**Status:** Blocked(API key)\n"
+                                            "**Needs you:** which search API?\nSeen 2026-10-01.\n", encoding="utf-8")
+        note.unlink()
+        shutil.rmtree(root / "tools")
+        expect("tasks.py: state restored after the hook checks", (tasks()[0], tasks("--check")[0]), (0, 0))
         index = (tdir / "README.md").read_text(encoding="utf-8")
         plan = (tdir / "PLAN.md").read_text(encoding="utf-8")
         done = (tdir / "done" / "README.md").read_text(encoding="utf-8")

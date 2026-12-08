@@ -11,10 +11,10 @@ Working habits (agent-habits plugin). Apply them without restating them.
   a session's batch of findings go to the `agent-habits:librarian` agent in one "File:" call at the end of the
   work. Before re-researching, grep the base; "Find:" to the librarian only for a sweep across many entries.
 - [tasks] Tasks (`tasks` / `trackers`): a task's status, decisions, Progress and `**Needs you:**` line are yours to write
-  in its file; then run the project's `tools/tasks.py` so the generated boards follow (never hand-edited,
-  hook-enforced). The `agent-habits:scheduler` agent is for what needs the whole board: "Queue:" a new task (what,
-  why, evidence, files, what the user must answer first), "Close:" one (outcome, commits, evidence), "Next:" and
-  audits. Ideas: the Inbox. Checks only the user can do: the review queue.
+  in its file; a hook then rewrites and checks the generated boards (never hand-edited). What's next:
+  `python -I tools/tasks.py --next` in the tasks' project. The `agent-habits:scheduler` agent is for what needs
+  the whole board: "Queue:" a new task (what, why, evidence, files, what the user must answer first), "Close:" one
+  (outcome, commits, evidence) and audits. Ideas: the Inbox. Checks only the user can do: the review queue.
 - [three-strikes] Same failure 3 times: stop changing things; report what was tried, the evidence from each attempt and the
   best guess, and let the user decide. With no user there, record it and go on to the next part.
 - [advisor] Advisor: off by default. Suggest `/advisor opus` in one line only at hard decisions (a big plan with several

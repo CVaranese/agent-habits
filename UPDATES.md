@@ -2,6 +2,17 @@
 
 (Routine bookkeeping — last check, changelog version, docs pages seen — lives in state.json on the `habits-state` branch.)
 
+## 2026-12-08 — boards follow a task edit, "what's next" from the script (v0.11.1)
+Source: the follow-up to v0.11.0 on the same project. The scheduler used to rebuild the boards after every
+hand-off; with sessions writing a task's status and Progress themselves, the board followed only if they remembered
+`tasks.py`, and the pre-commit check runs only on a commit (that project's last one was nine days old). Its 112
+scheduler runs in two weeks by first word: Queue 32, Close 16, record / update / progress / correct about 45, Next 6.
+- PostToolUse: after an Edit / Write of a task file, the hook runs the `tools/tasks.py` of the file's own project
+  (found from the file, so it works from a session in another repo), then `--check`; a failure goes back to Claude
+  with the output. `"guards": {"task_boards": false}` turns it off. Measured: 0.14 s for a 111-task board.
+- Habits text: the boards follow by hook; "what's next" is `tasks.py --next`, not a scheduler run.
+`test_habits.py` 6 new checks (214 in all).
+
 ## 2026-12-08 — less forced hand-off, real limits, a problem log (v0.11.0)
 Source: "Unhobbling agent harnesses" (https://claude.dev/blog/unhobbling-agent-harnesses/, 2026-12-08): structure
 added for older models (forced specialist hand-offs, small budgets, hidden clocks, check-your-work wording) now
