@@ -2,6 +2,13 @@
 
 (Routine bookkeeping — last check, changelog version, docs pages seen — lives in state.json on the `habits-state` branch.)
 
+## 2026-12-16 — token counts no longer doubled (v0.11.2)
+Claude Code logs a model call once per content block, each line repeating the call's usage. `agent_stats.py` and
+`kb_audit.py --use` added up every line; they now count each call once (its last line, which is complete). Over one
+machine's 190 subagent runs since 2026-12-08 the librarian median went from 88K to 47K fresh tokens, the scheduler's
+from 71K to 37K. **Token figures from these two scripts in the entries below are too high by about that much**; run
+counts, tool calls, answer sizes and re-reads were right. `test_habits.py` 2 new checks.
+
 ## 2026-12-08 — boards follow a task edit, "what's next" from the script (v0.11.1)
 Source: the follow-up to v0.11.0 on the same project. The scheduler used to rebuild the boards after every
 hand-off; with sessions writing a task's status and Progress themselves, the board followed only if they remembered

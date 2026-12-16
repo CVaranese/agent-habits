@@ -288,11 +288,12 @@ def librarian_use(project, ka, roots, since=""):
                 continue
             if not str(m.get("agentType", "")).endswith("librarian"):
                 continue
-            mode, date, tokens, answer = "", "", 0, ""
+            mode, date, answer = "", "", ""
+            calls = {}   # message id -> usage: a call is logged once per content block, each line repeating its usage
             log = meta.with_name(meta.name.replace(".meta.json", ".jsonl"))
             if not log.is_file():
                 continue   # a run whose transcript was never written or was cleaned up
-            for line in log.open(encoding="utf-8", errors="replace"):
+            for n, line in enumerate(log.open(encoding="utf-8", errors="replace")):
                 try:
                     o = json.loads(line)
                 except ValueError:
@@ -305,15 +306,16 @@ def librarian_use(project, ka, roots, since=""):
                     mode = first.group(1).capitalize() if first else "?"
                     date = o.get("timestamp", "")[:10]
                 if o.get("type") == "assistant":
-                    u = msg.get("usage") or {}
-                    tokens += sum(u.get(k, 0) for k in ("input_tokens", "cache_read_input_tokens",
-                                                        "cache_creation_input_tokens", "output_tokens"))
+                    calls[msg.get("id") or n] = msg.get("usage") or {}
                     for c in msg.get("content") or []:
                         if c.get("type") == "text":
                             answer = c["text"]
                         elif c.get("type") == "tool_use" and "message" in (c.get("input") or {}):
                             answer = str(c["input"]["message"])   # the hand-back of a background run
             if date >= since:
+                tokens = sum(u.get(k, 0) for u in calls.values()
+                             for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens",
+                                       "output_tokens"))
                 r = FIND_RESULT.search(answer)
                 runs.append({"mode": mode if mode in ("File", "Find", "Audit") else "other", "date": date,
                              "tokens": tokens, "result": r.group(1).lower() if r else "unmarked"})

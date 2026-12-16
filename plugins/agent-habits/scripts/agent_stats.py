@@ -68,7 +68,8 @@ def agent_run(meta_path):
     run = {"type": m.get("agentType") or "?", "tool_use_id": m.get("toolUseId", ""),
            "description": m.get("description", ""), "shape": m.get("requestShape", "?"), "model": "",
            "fresh": 0, "cache_read": 0, "tools": 0, "reads": set(), "answer": "", "start": "", "end": ""}
-    for o in lines(meta_path.with_name(meta_path.name.replace(".meta.json", ".jsonl"))):
+    calls = {}   # message id -> usage: a call is logged once per content block, each line repeating its usage
+    for n, o in enumerate(lines(meta_path.with_name(meta_path.name.replace(".meta.json", ".jsonl")))):
         ts = o.get("timestamp", "")
         if ts:
             run["start"] = run["start"] or ts
@@ -77,9 +78,7 @@ def agent_run(meta_path):
             continue
         msg = o.get("message") or {}
         run["model"] = msg.get("model") or run["model"]
-        u = msg.get("usage") or {}
-        run["fresh"] += sum(u.get(k, 0) for k in ("input_tokens", "cache_creation_input_tokens", "output_tokens"))
-        run["cache_read"] += u.get("cache_read_input_tokens", 0)
+        calls[msg.get("id") or n] = msg.get("usage") or {}
         for c in msg.get("content") or []:
             if c.get("type") == "text":
                 run["answer"] = c["text"]
@@ -91,6 +90,9 @@ def agent_run(meta_path):
                 run["tools"] += 1
                 if c.get("name") == "Read" and inp.get("file_path"):
                     run["reads"].add(norm(inp["file_path"]))
+    for u in calls.values():
+        run["fresh"] += sum(u.get(k, 0) for k in ("input_tokens", "cache_creation_input_tokens", "output_tokens"))
+        run["cache_read"] += u.get("cache_read_input_tokens", 0)
     return run
 
 

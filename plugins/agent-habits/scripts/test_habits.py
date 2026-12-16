@@ -529,6 +529,26 @@ def main():
         expect("agent_stats: summary row", (row["runs"], row["background"], row["reread_runs"], row["runs_with_reads"]),
                (2, 1, 1, 2))
 
+        # one model call is logged once per content block, each line repeating its usage (the last is complete)
+        dup = Path(td) / "dup"
+        dsub = dup / "s3" / "subagents"
+        dsub.mkdir(parents=True)
+        (dsub / "a1.meta.json").write_text(json.dumps({"agentType": "habits:librarian", "toolUseId": "toolu_C"}),
+                                           encoding="utf-8")
+        rows = [asst(block, usage={"input_tokens": 10, "cache_read_input_tokens": 100, "output_tokens": out})
+                for block, out in (({"type": "text", "text": "looking"}, 1), (read("D:/r/x.py"), 5),
+                                   ({"type": "text", "text": "done"}, 7))]
+        for r, mid in zip(rows, ("msg_1", "msg_1", "msg_2")):
+            r["message"]["id"] = mid
+        jl(dsub / "a1.jsonl", [{"type": "user", "timestamp": "2026-11-01T10:00:00Z",
+                                "message": {"content": "Find: x"}}, *rows])
+        one = agent_stats.collect([dup])[0]
+        expect("agent_stats: a call logged on several lines counts once",
+               (one["fresh"], one["cache_read"], one["tools"], one["answer"]), (32, 200, 1, "done"))
+        expect("kb_audit --use: a call logged on several lines counts once",
+               kb_audit.librarian_use(dup, {"transcripts": [str(dup)]}, [])["modes"],
+               {"Find": {"runs": 1, "tokens": 232}})
+
         # replies: a human turn (hook feedback continues it, the last text is the reply), a notification turn
         def said(text, origin=None, meta=None):
             return {"type": "user", "timestamp": "2026-11-01T10:00:00Z", "isMeta": meta,
