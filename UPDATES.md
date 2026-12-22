@@ -2,6 +2,13 @@
 
 (Routine bookkeeping — last check, changelog version, docs pages seen — lives in state.json on the `habits-state` branch.)
 
+## 2026-12-22 — advisor habit removed (v0.11.3)
+Source: the Claude Code docs ("advisor") and the Opus 5.6 prompting guide. The advisor tool is deprecated and turns
+off on 2027-01-05 for subscriptions and Console accounts; the docs recommend one strong model instead. The
+`[advisor]` bullet is gone; a `"drop": ["advisor"]` left in a `habits.json` is now reported as an unknown id: delete it.
+Nothing else came from the guide: it says Claude Code needs none of its prompts and to change a prompt only where
+the behaviour it describes shows up.
+
 ## 2026-12-16 — token counts no longer doubled (v0.11.2)
 Claude Code logs a model call once per content block, each line repeating the call's usage. `agent_stats.py` and
 `kb_audit.py --use` added up every line; they now count each call once (its last line, which is complete). Over one

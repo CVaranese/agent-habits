@@ -59,14 +59,14 @@ def main():
                "agent-habits:librarian" in out or "agent-habits:scheduler" in out or "Problem log" in out, False)
         expect("briefs bullet present", "- Briefs for work that runs without the user" in out, True)
         expect("configured reminders bullet kept", "Reminder hooks" in out, True)
-        (USER_DIR / "habits.json").write_text(json.dumps({"habits": {"drop": ["advisor", "nope"],
+        (USER_DIR / "habits.json").write_text(json.dumps({"habits": {"drop": ["briefs", "nope"],
                                                                      "extra": ["- Mine: tabs, not spaces."]}}))
         out = run("session-start", s, proj)[1]
-        expect("user drop / extra applied", "Advisor:" not in out and "- Mine: tabs" in out, True)
+        expect("user drop / extra applied", "Briefs for work" not in out and "- Mine: tabs" in out, True)
         expect("unknown drop id reported", "unknown habit id(s) in habits.drop: nope" in out, True)
         (USER_DIR / "habits.json").write_text("{broken")
         out = run("session-start", s, proj)[1]
-        expect("broken user habits.json ignored", "Advisor:" in out, True)
+        expect("broken user habits.json ignored", "Briefs for work" in out, True)
         (USER_DIR / "habits.json").unlink()
         bare = Path(tmp) / "bare"
         bare.mkdir()

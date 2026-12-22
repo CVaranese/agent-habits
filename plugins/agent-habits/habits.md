@@ -17,8 +17,6 @@ Working habits (agent-habits plugin). Apply them without restating them.
   (outcome, commits, evidence) and audits. Ideas: the Inbox. Checks only the user can do: the review queue.
 - [three-strikes] Same failure 3 times: stop changing things; report what was tried, the evidence from each attempt and the
   best guess, and let the user decide. With no user there, record it and go on to the next part.
-- [advisor] Advisor: off by default. Suggest `/advisor opus` in one line only at hard decisions (a big plan with several
-  guesses, a stuck failure, a choice costly to undo).
 - [rules-to-hooks] Rules that must hold every time belong in a hook or script, not in prose. When the user corrects you or a mistake
   is caught, record the rule (CLAUDE.md or memory) so the next session doesn't repeat it.
 - [tokens] Tokens: every call re-reads the whole context and a new session pays ~60K tokens of startup: offer a fresh
